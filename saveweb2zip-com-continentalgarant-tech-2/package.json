@@ -1,0 +1,15 @@
+{
+  "name": "continentalgarant-tech",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static build of the Continental web app with a simple server for local previews.",
+  "scripts": {
+    "start": "serve -s . -l 4173"
+  },
+  "dependencies": {
+    "serve": "^14.2.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

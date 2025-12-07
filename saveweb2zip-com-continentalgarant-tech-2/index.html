@@ -1,0 +1,164 @@
+<!DOCTYPE html><html lang="en"><head>
+    <script type="module" crossorigin="" src="js/polyfills-CNyx2r6b.js"></script>
+
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/svg+xml" href="images/vite.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
+    <title>Continental</title>
+    <script>
+      // Hard stub for Telegram Mini App bridge and network calls so the app runs outside Telegram.
+      (function () {
+        if (window.__noTelegramShimApplied) return;
+        window.__noTelegramShimApplied = true;
+
+        const params = new URLSearchParams(window.location.search);
+        if (!params.has('tgWebAppPlatform')) params.set('tgWebAppPlatform', 'web');
+        if (!params.has('tgWebAppVersion')) params.set('tgWebAppVersion', '10.0');
+        if (!params.has('auth_date')) params.set('auth_date', '0');
+        // Provide full Telegram init data shape so bridge libs never complain.
+        const fakeUser = { id: 1, username: 'demo_user', first_name: 'Demo', last_name: 'User', language_code: 'ru', full_name: 'Demo User', has_pin: true, photo: '/avatar-default.png' };
+        const fakeInitData = [
+          'query_id=AAEAAAE',
+          'auth_date=0',
+          'hash=stubbed',
+          `user=${encodeURIComponent(JSON.stringify(fakeUser))}`,
+        ].join('&');
+        if (!params.has('tgWebAppData')) params.set('tgWebAppData', fakeInitData);
+        const stubUrl = `${location.pathname}?${params.toString()}${location.hash}`;
+        history.replaceState(null, '', stubUrl);
+
+        const noop = () => {};
+        const stubBtn = { show: noop, hide: noop, onClick: noop, offClick: noop, text: '', isVisible: true, color: '', textColor: '' };
+        const stubWebApp = {
+          platform: params.get('tgWebAppPlatform'),
+          version: params.get('tgWebAppVersion'),
+          initData: params.get('tgWebAppData') || '',
+          initDataUnsafe: { ...fakeUser, auth_date: 0, hash: 'stubbed', query_id: 'AAEAAAE' },
+          isExpanded: true,
+          ready: noop,
+          expand: noop,
+          close: noop,
+          disableVerticalSwipes: noop,
+          enableClosingConfirmation: noop,
+          disableClosingConfirmation: noop,
+          onEvent: noop,
+          offEvent: noop,
+          sendData: noop,
+          MainButton: { ...stubBtn },
+          BackButton: { ...stubBtn },
+          HapticFeedback: { impactOccurred: noop, notificationOccurred: noop, selectionChanged: noop },
+        };
+        window.Telegram = window.Telegram || {};
+        window.Telegram.WebApp = Object.assign({}, stubWebApp, window.Telegram.WebApp || {});
+
+        // Patch navigation entries so bridge parsers see the stubbed URL.
+        const originalGetEntriesByType = performance.getEntriesByType ? performance.getEntriesByType.bind(performance) : null;
+        if (originalGetEntriesByType) {
+          performance.getEntriesByType = function (type) {
+            if (type === 'navigation') return [{ name: `${location.origin}${stubUrl}` }];
+            return originalGetEntriesByType(type);
+          };
+        }
+        // In-memory storage so nothing is persisted.
+        const storageStore = new Map();
+        const storageShim = {
+          getItem: key => (storageStore.has(key) ? storageStore.get(key) : null),
+          setItem: (key, val) => storageStore.set(key, String(val)),
+          removeItem: key => storageStore.delete(key),
+          clear: () => storageStore.clear(),
+          key: i => Array.from(storageStore.keys())[i] || null,
+          get length() {
+            return storageStore.size;
+          },
+        };
+        window.localStorage = storageShim;
+        window.sessionStorage = storageShim;
+
+        // Fake network: short-circuit all fetch/XHR requests with rich canned data.
+        const fakeTokens = { access: 'fake-access', refresh: 'fake-refresh' };
+        const emptyList = { ok: true, results: [], count: 0 };
+        const fakeDeal = {
+          id: 1,
+          name: 'Demo deal',
+          conditions: 'This is an offline demo deal.',
+          amount: 0,
+          currency: 1,
+          recipient: fakeUser,
+          role: 'buyer',
+          status: 'demo',
+        };
+        const fakeService = { id: 1, name: 'Demo service', attachment: '/service-default.png', comments_count: 0, user: fakeUser };
+        const ok = data => ({ ok: true, ...data });
+        const route = (url = '', options = {}) => {
+          let path = url;
+          try {
+            path = new URL(url, location.origin).pathname;
+          } catch (_) {}
+          if (/auth|login|pin|session|token|me/i.test(path)) return ok({ user: fakeUser, tokens: fakeTokens });
+          if (/users\/?\d*$/i.test(path)) return ok({ results: [fakeUser], user: fakeUser });
+          if (/services\/\d+/i.test(path)) return ok(fakeService);
+          if (/services/i.test(path)) return ok({ ...emptyList, results: [fakeService] });
+          if (/deals\/\d+/i.test(path)) return ok(fakeDeal);
+          if (/deals/i.test(path)) return ok({ ...emptyList, results: [fakeDeal] });
+          if (/notifications/i.test(path)) return ok(emptyList);
+          if (/support|arbitration|deposit|withdraw/i.test(path)) return ok({ detail: 'stubbed' });
+          if (/search/i.test(path)) return ok(emptyList);
+          return ok({ detail: 'stubbed' });
+        };
+
+        // fetch stub
+        const OriginalResponse = window.Response;
+        const makeResponse = (data, status = 200) =>
+          OriginalResponse
+            ? new OriginalResponse(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+            : { ok: true, status, json: async () => data, text: async () => JSON.stringify(data) };
+        window.fetch = async function (input, options) {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          return makeResponse(route(url, options));
+        };
+
+        // XHR stub (for axios)
+        function FakeXHR() {
+          this.readyState = 0;
+          this.status = 200;
+          this.responseText = '';
+          this.onreadystatechange = null;
+          this.onload = null;
+        }
+        FakeXHR.prototype.open = function (method, url) {
+          this._url = url || '';
+          this.readyState = 1;
+        };
+        FakeXHR.prototype.send = function () {
+          const payload = route(this._url);
+          this.status = 200;
+          this.responseText = JSON.stringify(payload);
+          this.response = this.responseText;
+          this.readyState = 4;
+          if (typeof this.onload === 'function') this.onload();
+          if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
+        };
+        FakeXHR.prototype.setRequestHeader = noop;
+        FakeXHR.prototype.getAllResponseHeaders = () => '';
+        FakeXHR.prototype.getResponseHeader = () => null;
+        FakeXHR.prototype.abort = noop;
+        window.XMLHttpRequest = FakeXHR;
+
+        // Prevent background beacons.
+        navigator.sendBeacon = navigator.sendBeacon || noop;
+      })();
+    </script>
+    <script type="module" crossorigin="" src="js/index-Du4pxU7z.js"></script>
+    <link rel="stylesheet" crossorigin="" href="css/index-CorvueQL.css">
+    <script type="module">import.meta.url;import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>
+    <script type="module">!function(){if(window.__vite_is_modern_browser)return;console.warn("vite: loading legacy chunks, syntax error above and the same error below should be ignored");var e=document.getElementById("vite-legacy-polyfill"),n=document.createElement("script");n.src=e.src,n.onload=function(){System.import(document.getElementById('vite-legacy-entry').getAttribute('data-src'))},document.body.appendChild(n)}();</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script nomodule="">!function(){var e=document,t=e.createElement("script");if(!("noModule"in t)&&"onbeforeload"in t){var n=!1;e.addEventListener("beforeload",(function(e){if(e.target===t)n=!0;else if(!e.target.hasAttribute("nomodule")||!n)return;e.preventDefault()}),!0),t.type="module",t.src=".",e.head.appendChild(t),t.remove()}}();</script>
+    <script nomodule="" crossorigin="" id="vite-legacy-polyfill" src="js/polyfills-legacy-BU0zniI7.js"></script>
+    <script nomodule="" crossorigin="" id="vite-legacy-entry" data-src="/assets/index-legacy-BGtLUchM.js">System.import(document.getElementById('vite-legacy-entry').getAttribute('data-src'))</script>
+  
+
+</body></html>
